@@ -38,6 +38,7 @@ impl Context {
     }
 
     pub fn add_token(&self, token_account: TokenAccount) -> anyhow::Result<()> {
+        println!("+ Token {}({}) at address: {}", token_account.symbol, token_account.name, token_account.addr);
         create_token_account(&self.conn, &token_account)?;
         Ok(())
     }
@@ -81,7 +82,9 @@ impl Context {
     }
 
     pub fn add_game(&self, spec_path: &str) -> anyhow::Result<()> {
+        println!("! Load game from {}", spec_path);
         let f = File::open(spec_path).expect("Spec file not found");
+        println!("! Game spec file opened");
         let GameSpec {
             title,
             bundle,
@@ -116,7 +119,6 @@ impl Context {
         create_game_account(&self.conn, &game)?;
         create_stake(&self.conn, &stake)?;
         create_recipient_account(&self.conn, &recipient)?;
-        println!("! Load game from `{}`", spec_path);
         println!("+ Game: {}", game_addr);
         println!("+ Bundle: {}", bundle);
 

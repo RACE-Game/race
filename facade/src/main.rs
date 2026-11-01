@@ -892,6 +892,7 @@ async fn run_server(context: Context) -> anyhow::Result<ServerHandle> {
         .allow_headers([hyper::header::CONTENT_TYPE]);
     let middleware = ServiceBuilder::new().layer(cors);
 
+    println!("Listening: {}", HTTP_HOST);
     let http_server = ServerBuilder::default()
         .max_response_body_size(1_000_000_000)
         .set_host_filtering(AllowHosts::Any)
@@ -932,14 +933,15 @@ fn cli() -> Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    println!("Start at {}", HTTP_HOST);
     let matches = cli().get_matches();
     let context = Context::default();
     context.load_default_tokens()?;
     if let Some(game_spec_paths) = matches.get_many::<String>("game") {
         context.load_games(&game_spec_paths.map(String::as_str).collect::<Vec<&str>>())?;
     }
+    println!("Games loaded");
     let server_handle = run_server(context).await?;
+    println!("Facade is running");
     server_handle.stopped().await;
     Ok(())
 }

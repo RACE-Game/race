@@ -355,8 +355,6 @@ impl EncryptorT for Encryptor {
             .lock()
             .map_err(|_| EncryptorError::ReadPublicKeyError)?;
 
-        println!("publics keys: {:?}", publics.keys());
-
         let res = match addr {
             Some(addr) => ec_verify(
                 &publics

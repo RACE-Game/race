@@ -72,7 +72,7 @@ fn cli() -> Command {
         .arg(arg!(-c <chain> "The chain to interact").required(true))
         .arg(arg!(-r <rpc> "The endpoint of RPC service").required(true))
         .arg(arg!(-k <keyfile> "The path to keyfile, use \"default\" for default location"))
-        .arg(arg!(-a <arweave_keyfile> "The path to Arweave JWK keyfile"))
+        // .arg(arg!(-a <arweave_keyfile> "The path to Arweave JWK keyfile"))
         .subcommand(
             Command::new("publish")
                 .about("Publish a game bundle")

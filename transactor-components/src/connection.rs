@@ -69,7 +69,7 @@ impl ConnectionT for LocalConnection {
 
 impl LocalConnection {
     pub fn new(encryptor: Arc<dyn EncryptorT>) -> Self {
-        let (output_tx, output_rx) = mpsc::channel(3);
+        let (output_tx, output_rx) = mpsc::channel(20);
         Self {
             encryptor,
             output_tx,

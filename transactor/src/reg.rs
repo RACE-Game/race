@@ -37,6 +37,7 @@ pub async fn register_server(config: &Config) -> Result<()> {
     let credentials = borsh::to_vec(&credentials)?;
 
     info!("Transport built successfully");
+    info!("Register current endpoint: {}", transactor_conf.endpoint);
     transport
         .register_server(RegisterServerParams {
             endpoint: transactor_conf.endpoint.to_owned(),

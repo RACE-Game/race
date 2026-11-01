@@ -14,7 +14,7 @@ mtt-multi:
     zellij --layout layouts/mtt-multi.kdl
 
 ltmtt-simple:
-	zellij --layout layouts/ltmtt-simple.kdl
+    zellij --layout layouts/ltmtt-simple.kdl
 
 lobby:
     zellij --layout layouts/lobby.kdl

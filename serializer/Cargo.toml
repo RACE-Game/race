@@ -1,0 +1,18 @@
+[package]
+name = "race-serializer"
+description = "Command line tool to serialize data with borsh for RACE Protocol"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+readme.workspace = true
+publish = true
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+borsh = { workspace = true }

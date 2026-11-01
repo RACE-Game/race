@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 
 use race_api::types::GameDeposit;
 use async_trait::async_trait;
@@ -9,7 +9,7 @@ use race_core::encryptor::EncryptorT;
 use tracing::{error, info, warn};
 use race_handler::HandlerManager;
 
-use crate::common::{Component, PipelinePorts};
+use crate::common::{Component, PipelinePorts, SpawnMode};
 use crate::event_bus::CloseReason;
 use race_transactor_frames::EventFrame;
 
@@ -46,6 +46,10 @@ impl Component<PipelinePorts, EventLoopContext> for EventLoop {
         "Event Loop"
     }
 
+    fn spawn_mode(&self) -> SpawnMode {
+        SpawnMode::DedicatedThread
+    }
+
     async fn run(
         mut ports: PipelinePorts,
         ctx: EventLoopContext,
@@ -57,6 +61,7 @@ impl Component<PipelinePorts, EventLoopContext> for EventLoop {
         let encryptor = ctx.encryptor;
 
         let mut handler_manager = HandlerManager::new();
+        let mut pending_frames = VecDeque::new();
 
         let mut handler = match handler_manager.get_handler(&game_spec.bundle_key).await {
             Ok(handler) => handler,
@@ -68,7 +73,7 @@ impl Component<PipelinePorts, EventLoopContext> for EventLoop {
 
         // Read games from event bus
         while let Some(event_frame) =
-            misc::read_event(&mut ports, &mut game_context, ctx.client_mode).await
+            misc::read_event(&mut ports, &mut game_context, ctx.client_mode, &mut pending_frames).await
         {
 
             match event_frame {

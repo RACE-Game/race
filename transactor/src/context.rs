@@ -68,7 +68,7 @@ impl ApplicationContext {
 
         let game_manager = Arc::new(GameManager::default());
 
-        let (signal_tx, signal_rx) = mpsc::channel(3);
+        let (signal_tx, signal_rx) = mpsc::channel(100);
 
         let blacklist = Arc::new(Mutex::new(Blacklist::new(
             transactor_config.disable_blacklist.ne(&(Some(true))),

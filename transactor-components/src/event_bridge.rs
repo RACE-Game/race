@@ -1,15 +1,14 @@
+use async_trait::async_trait;
 use race_transactor_frames::EventFrame;
 use race_transactor_frames::{BridgeToParent, SignalFrame};
-use async_trait::async_trait;
-use tokio::sync::{broadcast, mpsc};
+use std::collections::HashMap;
+use tokio::sync::mpsc;
 use tracing::{info, log::error, warn};
 
 use super::{common::PipelinePorts, CloseReason, Component, ComponentEnv};
 
 #[allow(dead_code)]
 pub struct EventBridgeParentContext {
-    /// The sender to send to sub games.
-    tx: broadcast::Sender<EventFrame>,
     /// The receiver to receive from sub games.
     rx: mpsc::Receiver<EventFrame>,
     /// The sender used to be cloned when launching sub games.
@@ -18,15 +17,12 @@ pub struct EventBridgeParentContext {
 }
 
 #[derive(Clone, Debug)]
-pub struct EventBridgeParent {
-    #[allow(unused)]
-    bc: broadcast::Sender<EventFrame>,
-}
+pub struct EventBridgeParent {}
 
 pub struct EventBridgeChildContext {
     pub game_id: usize,
     tx: mpsc::Sender<EventFrame>,
-    rx: broadcast::Receiver<EventFrame>,
+    rx: mpsc::Receiver<EventFrame>,
 }
 
 pub struct EventBridgeChild {
@@ -34,14 +30,25 @@ pub struct EventBridgeChild {
     pub game_id: usize,
 }
 
+struct ChildBridgeState {
+    tx: mpsc::Sender<EventFrame>,
+    ready: bool,
+    pending_syncs: Vec<EventFrame>,
+}
+
+fn sub_sync_access_version(frame: &EventFrame) -> Option<u64> {
+    match frame {
+        EventFrame::SubSync { access_version, .. } => Some(*access_version),
+        _ => None,
+    }
+}
+
 impl EventBridgeParent {
     pub fn init(signal_tx: mpsc::Sender<SignalFrame>) -> (Self, EventBridgeParentContext) {
-        let (mpsc_tx, mpsc_rx) = mpsc::channel(10);
-        let (bc_tx, _bc_rx) = broadcast::channel(10);
+        let (mpsc_tx, mpsc_rx) = mpsc::channel(100);
         (
-            Self { bc: bc_tx.clone() },
+            Self {},
             EventBridgeParentContext {
-                tx: bc_tx,
                 rx: mpsc_rx,
                 sub_tx: mpsc_tx.clone(),
                 signal_tx,
@@ -89,10 +96,15 @@ impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
         env: ComponentEnv,
     ) -> CloseReason {
         // We save the pending events here.
-        let mut pending_events: Vec<(usize, EventFrame)> = Vec::with_capacity(10);
+        let mut pending_events: Vec<(usize, EventFrame)> = Vec::with_capacity(30);
 
-        // We save the launching game IDs here.
-        let mut launching_game_ids: Vec<usize> = Vec::with_capacity(10);
+        // Parent -> child channels. A child is registered as soon as its
+        // LaunchSubGame frame is processed, but it is not ready to receive
+        // runtime events until it has recovered its game context.
+        let mut children: HashMap<usize, ChildBridgeState> = HashMap::new();
+
+        // Sync frames seen before the corresponding child was registered.
+        let mut pending_syncs: Vec<EventFrame> = Vec::with_capacity(30);
 
         while let Some((from_bridge, event_frame)) = Self::read_event(&mut ports, &mut ctx.rx).await
         {
@@ -118,19 +130,29 @@ impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
 
                     EventFrame::SubGameReady { game_id, .. } => {
                         info!("{} Receives subgame ready: {}", env.log_prefix, game_id);
-                        // Remove the launching game's ID
-                        launching_game_ids.retain(|id| *id != game_id);
-                        // Send the pending events
-                        let mut i = 0;
-                        while i < pending_events.len() {
-                            if pending_events[i].0 == game_id {
-                                let (_, event_frame) = pending_events.remove(i);
-                                info!("{} Send pending event: {}", env.log_prefix, event_frame);
-                                if let Err(e) = ctx.tx.send(event_frame) {
-                                    error!("{} Failed to send: {}", env.log_prefix, e);
+                        if let Some(child) = children.get_mut(&game_id) {
+                            if !child.ready {
+                                child.ready = true;
+                                let syncs = std::mem::take(&mut child.pending_syncs);
+                                for sync in syncs {
+                                    info!("{} Send pending sync: {}", env.log_prefix, sync);
+                                    if let Err(e) = child.tx.send(sync).await {
+                                        error!("{} Failed to send: {}", env.log_prefix, e);
+                                    }
                                 }
-                            } else {
-                                i += 1;
+                            }
+
+                            let mut i = 0;
+                            while i < pending_events.len() {
+                                if pending_events[i].0 == game_id {
+                                    let (_, event_frame) = pending_events.remove(i);
+                                    info!("{} Send pending event: {}", env.log_prefix, event_frame);
+                                    if let Err(e) = child.tx.send(event_frame).await {
+                                        error!("{} Failed to send: {}", env.log_prefix, e);
+                                    }
+                                } else {
+                                    i += 1;
+                                }
                             }
                         }
 
@@ -139,19 +161,30 @@ impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
 
                     EventFrame::SubGameLaunched { game_id } => {
                         info!("{} Receives subgame launched: {}", env.log_prefix, game_id);
-                        // Remove the launching game's ID
-                        launching_game_ids.retain(|id| *id != game_id);
-                        // Send the pending events.
-                        let mut i = 0;
-                        while i < pending_events.len() {
-                            if pending_events[i].0 == game_id {
-                                let (_, event_frame) = pending_events.remove(i);
-                                info!("{} Send pending event: {}", env.log_prefix, event_frame);
-                                if let Err(e) = ctx.tx.send(event_frame) {
-                                    error!("{} Failed to send: {}", env.log_prefix, e);
+
+                        if let Some(child) = children.get_mut(&game_id) {
+                            if !child.ready {
+                                child.ready = true;
+                                let syncs = std::mem::take(&mut child.pending_syncs);
+                                for sync in syncs {
+                                    info!("{} Send pending sync: {}", env.log_prefix, sync);
+                                    if let Err(e) = child.tx.send(sync).await {
+                                        error!("{} Failed to send: {}", env.log_prefix, e);
+                                    }
                                 }
-                            } else {
-                                i += 1;
+                            }
+
+                            let mut i = 0;
+                            while i < pending_events.len() {
+                                if pending_events[i].0 == game_id {
+                                    let (_, event_frame) = pending_events.remove(i);
+                                    info!("{} Send pending event: {}", env.log_prefix, event_frame);
+                                    if let Err(e) = child.tx.send(event_frame).await {
+                                        error!("{} Failed to send: {}", env.log_prefix, e);
+                                    }
+                                } else {
+                                    i += 1;
+                                }
                             }
                         }
 
@@ -160,6 +193,7 @@ impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
 
                     EventFrame::SubGameShutdown { game_id, .. } => {
                         info!("{} Receives subgame shutdown: {}", env.log_prefix, game_id);
+                        children.remove(&game_id);
                         ports.send(event_frame).await;
                     }
 
@@ -170,38 +204,66 @@ impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
                 match event_frame {
                     EventFrame::LaunchSubGame { checkpoint } => {
                         let game_id = (*checkpoint).root_data().game_spec.game_id;
+                        let checkpoint_access_version =
+                            checkpoint.root_data().versions.access_version;
+                        let (child_tx, child_rx) = mpsc::channel(100);
+
+                        let pending_for_child = pending_syncs
+                            .iter()
+                            .filter_map(|sync| {
+                                if let Some(av) = sub_sync_access_version(sync) {
+                                    if av > checkpoint_access_version {
+                                        return Some(sync.clone());
+                                    }
+                                }
+                                None
+                            })
+                            .collect();
+
+                        children.insert(
+                            game_id,
+                            ChildBridgeState {
+                                tx: child_tx.clone(),
+                                ready: false,
+                                pending_syncs: pending_for_child,
+                            },
+                        );
+
                         let f = SignalFrame::LaunchSubGame {
                             checkpoint: *checkpoint,
                             bridge_to_parent: BridgeToParent {
-                                rx_from_parent: ctx.tx.subscribe(),
+                                rx_from_parent: child_rx,
                                 tx_to_parent: ctx.sub_tx.clone(),
                             },
                         };
-                        // Save the launching game's ID
-                        launching_game_ids.push(game_id);
                         if let Err(e) = ctx.signal_tx.send(f).await {
                             error!("{} Failed to send: {}", env.log_prefix, e);
                         }
                     }
                     EventFrame::Shutdown => {
                         info!("{} Sends Shutdown", env.log_prefix);
-                        if let Err(e) = ctx.tx.send(event_frame) {
-                            warn!("{} Failed to send: {}", env.log_prefix, e);
+                        for child in children.values() {
+                            if let Err(e) = child.tx.send(EventFrame::Shutdown).await {
+                                warn!("{} Failed to send: {}", env.log_prefix, e);
+                            }
                         }
                         info!("{} Stopped", env.log_prefix);
                         break;
                     }
                     EventFrame::SendBridgeEvent { dest, .. } if dest != 0 => {
-                        if launching_game_ids.contains(&dest) {
-                            // Subgame is not ready, add it to pending events
+                        if let Some(child) = children.get(&dest) {
+                            if child.ready {
+                                info!("{} Sends event: {}", env.log_prefix, event_frame);
+                                if let Err(e) = child.tx.send(event_frame).await {
+                                    error!("{} Failed to send: {}", env.log_prefix, e);
+                                }
+                            } else {
+                                info!("{} Defer event: {}", env.log_prefix, event_frame);
+                                pending_events.push((dest, event_frame));
+                            }
+                        } else {
                             info!("{} Defer event: {}", env.log_prefix, event_frame);
                             pending_events.push((dest, event_frame));
-                        } else {
-                            // Send directly, the subgame is ready
-                            info!("{} Sends event: {}", env.log_prefix, event_frame);
-                            if let Err(e) = ctx.tx.send(event_frame) {
-                                error!("{} Failed to send: {}", env.log_prefix, e);
-                            }
                         }
                     }
                     EventFrame::Sync {
@@ -211,16 +273,23 @@ impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
                         access_version,
                         ..
                     } => {
-                        if ctx.tx.receiver_count() > 0 {
-                            let sub_sync = EventFrame::SubSync {
-                                new_players,
-                                new_servers,
-                                transactor_addr,
-                                access_version,
-                            };
-                            info!("{} Broadcast sync: {}", env.log_prefix, sub_sync);
-                            if let Err(e) = ctx.tx.send(sub_sync) {
-                                error!("{} Failed to send: {}", env.log_prefix, e);
+                        let sub_sync = EventFrame::SubSync {
+                            new_players,
+                            new_servers,
+                            transactor_addr,
+                            access_version,
+                        };
+
+                        pending_syncs.push(sub_sync.clone());
+
+                        for child in children.values_mut() {
+                            if child.ready {
+                                info!("{} Send sync: {}", env.log_prefix, sub_sync);
+                                if let Err(e) = child.tx.send(sub_sync.clone()).await {
+                                    error!("{} Failed to send: {}", env.log_prefix, e);
+                                }
+                            } else {
+                                child.pending_syncs.push(sub_sync.clone());
                             }
                         }
                     }
@@ -255,15 +324,11 @@ impl EventBridgeChild {
     /// Return None when bridge is closed.
     async fn read_event(
         ports: &mut PipelinePorts,
-        rx: &mut broadcast::Receiver<EventFrame>,
+        rx: &mut mpsc::Receiver<EventFrame>,
     ) -> Option<(bool, EventFrame)> {
         tokio::select! {
             e = rx.recv() => {
-                if let Ok(e) = e {
-                    Some((true, e))
-                } else {
-                    None
-                }
+                e.map(|e| (true, e))
             },
             e = ports.recv() => {
                 if let Some(e) = e {

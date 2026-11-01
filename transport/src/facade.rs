@@ -82,6 +82,7 @@ impl TransportT for FacadeTransport {
     }
 
     async fn register_server(&self, params: RegisterServerParams) -> Result<()> {
+        println!("Request facade to register: {}", self.addr());
         self.client
             .request(
                 "register_server",

@@ -466,6 +466,11 @@ async fn handle_event_impl(
         Err(e) => {
             // The handler encounters an normal error?
             error!("{} Failed to apply effect to game context: {}", env.log_prefix, e);
+            if consume_dispatch {
+                game_context.cancel_dispatch();
+                ports.send(EventFrame::Shutdown).await;
+                return Some(CloseReason::Fault(e));
+            }
             return None;
         }
     };

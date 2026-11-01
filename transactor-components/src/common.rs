@@ -10,6 +10,11 @@ use race_transactor_frames::EventFrame;
 
 use super::event_bus::CloseReason;
 
+pub enum SpawnMode {
+    Default,
+    DedicatedThread,
+}
+
 /// An interface for a component that can be attached to the event bus.
 pub trait Attachable {
     fn id(&self) -> &str;
@@ -185,7 +190,7 @@ impl Ports for ProducerPorts {
     where
         Self: Sized,
     {
-        let (output_tx, output_rx) = mpsc::channel(10);
+        let (output_tx, output_rx) = mpsc::channel(100);
         (
             Self { tx: output_tx },
             PortsIO {
@@ -204,6 +209,13 @@ pub struct PipelinePorts {
 impl PipelinePorts {
     pub async fn recv(&mut self) -> Option<EventFrame> {
         self.rx.recv().await
+    }
+
+    pub fn try_recv(&mut self) -> Option<EventFrame> {
+        match self.rx.try_recv() {
+            Ok(frame) => Some(frame),
+            Err(_) => None,
+        }
     }
 
     #[allow(unused)]
@@ -232,8 +244,8 @@ impl Ports for PipelinePorts {
     where
         Self: Sized,
     {
-        let (input_tx, input_rx) = mpsc::channel(10);
-        let (output_tx, output_rx) = mpsc::channel(10);
+        let (input_tx, input_rx) = mpsc::channel(100);
+        let (output_tx, output_rx) = mpsc::channel(100);
         (
             Self {
                 rx: input_rx,
@@ -275,6 +287,10 @@ where
 {
     fn name() -> &'static str;
 
+    fn spawn_mode(&self) -> SpawnMode {
+        SpawnMode::Default
+    }
+
     fn prepare(&self, addr: &str) -> (P, PortsIO, ComponentEnv) {
         let (ports, io) = P::create();
         let env = ComponentEnv::new(addr, Self::name());
@@ -284,7 +300,19 @@ where
     fn start(&self, addr: &str, context: C) -> PortsHandle {
         info!("Starting component: {}", Self::name());
         let (ports, io, env) = self.prepare(addr);
-        let join_handle = tokio::spawn(async move { Self::run(ports, context, env).await });
+
+        let join_handle = match self.spawn_mode() {
+            SpawnMode::Default => {
+                tokio::spawn(async move { Self::run(ports, context, env).await })
+            }
+            SpawnMode::DedicatedThread => {
+                tokio::task::spawn_blocking(move || {
+                    tokio::runtime::Handle::current().block_on(async move {
+                        Self::run(ports, context, env).await
+                    })
+                })
+            }
+        };
         PortsHandle::from_io(Self::name(), io, join_handle)
     }
 

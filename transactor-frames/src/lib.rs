@@ -1,4 +1,4 @@
-use tokio::sync::{mpsc, broadcast};
+use tokio::sync::mpsc;
 
 use race_api::event::{Event, Message};
 use race_api::init_account::InitAccount;
@@ -10,7 +10,7 @@ use race_core::types::{ClientMode, PlayerDeposit, PlayerJoin, ServerJoin, TxStat
 #[derive(Debug)]
 pub struct BridgeToParent {
     pub tx_to_parent: mpsc::Sender<EventFrame>,
-    pub rx_from_parent: broadcast::Receiver<EventFrame>,
+    pub rx_from_parent: mpsc::Receiver<EventFrame>,
 }
 
 #[derive(Debug)]

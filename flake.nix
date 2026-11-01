@@ -17,21 +17,16 @@
       in {
         devShell = pkgs.mkShell {
           nativeBuildInputs = with pkgs; [
-            (rust-bin.stable."1.83.0".default.override {
+            (rust-bin.stable."1.87.0".default.override {
               extensions = [ "rust-src" ];
               targets = [ "wasm32-unknown-unknown" ];
             })
             cargo
             openssl
             pkg-config
-            nodejs
             just
-            binaryen
             # For development
             rust-analyzer
-            nodePackages.typescript
-            nodePackages.typescript-language-server
-            nodePackages.prettier
             zellij
             perl
           ];

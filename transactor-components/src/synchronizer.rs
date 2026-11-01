@@ -23,15 +23,15 @@ pub struct GameSynchronizerContext {
 }
 
 async fn maybe_send_sync(
-    prev_access_version: u64,
+    mut prev_access_version: u64,
     game_account: GameAccount,
     ports: &mut PipelinePorts,
     env: &ComponentEnv,
 ) -> (u64, Option<CloseReason>) {
     let GameAccount {
-        players,
-        servers,
-        deposits,
+        mut players,
+        mut servers,
+        mut deposits,
         access_version,
         transactor_addr,
         ..
@@ -48,67 +48,79 @@ async fn maybe_send_sync(
         env.log_prefix, game_account.access_version, game_account.settle_version,
     );
 
-    let new_players: Vec<PlayerJoin> = players
-        .into_iter()
-        .filter(|p| p.access_version > prev_access_version)
-        .collect();
+    let mut check_access_version = prev_access_version;
 
-    let new_servers: Vec<ServerJoin> = servers
-        .into_iter()
-        .filter(|s| s.access_version > prev_access_version)
-        .collect();
+    while check_access_version < access_version {
+        check_access_version = std::cmp::min(prev_access_version + 10, access_version);
 
-    let new_deposits: Vec<PlayerDeposit> = deposits
-        .into_iter()
-        .filter(|d| d.access_version > prev_access_version)
-        .collect();
+        let new_players: Vec<PlayerJoin> = players.extract_if(
+            ..,
+            |p| p.access_version > prev_access_version
+                && p.access_version <= check_access_version
+        ).collect();
 
-    if !new_players.is_empty() {
-        info!(
-            "{} New players: {:?}",
-            env.log_prefix,
-            new_players
+        let new_servers: Vec<ServerJoin> = servers.extract_if(
+            ..,
+            |s| s.access_version > prev_access_version
+                && s.access_version <= check_access_version
+        ).collect();
+
+        let new_deposits: Vec<PlayerDeposit> = deposits.extract_if(
+            ..,
+            |d| d.access_version > prev_access_version
+                && d.access_version <= check_access_version
+        ).collect();
+
+        if !new_players.is_empty() {
+            info!(
+                "{} New players: {:?}",
+                env.log_prefix,
+                new_players
                 .iter()
                 .map(|p| format!("{}@{}#A{}", p.addr, p.position, p.access_version))
                 .collect::<Vec<String>>()
                 .join(",")
-        );
-    }
-
-    if !new_deposits.is_empty() {
-        info!("{} New deposits: {:?}", env.log_prefix,
-            new_deposits
-            .iter()
-            .map(|d| format!("{}${}#A{}#S{}", d.addr, d.amount, d.access_version, d.settle_version))
-            .collect::<Vec<String>>()
-            .join(","));
-    }
-
-    if !new_servers.is_empty() {
-        info!("{} New servers: {:?}", env.log_prefix,
-            new_servers
-            .iter()
-            .map(|s| format!("{}#A{}", s.addr, s.access_version))
-            .collect::<Vec<String>>()
-            .join(","));
-    }
-
-    if !new_players.is_empty() || !new_servers.is_empty() || !new_deposits.is_empty() {
-        let frame = EventFrame::Sync {
-            new_players,
-            new_servers,
-            new_deposits,
-            // TODO: Handle transactor addr change
-            transactor_addr: transactor_addr.unwrap().clone(),
-            access_version,
-        };
-
-        // When other channels are closed
-        if ports.try_send(frame).await.is_err() {
-            ports.send(EventFrame::Shutdown).await;
-            return (prev_access_version, Some(CloseReason::Complete));
+            );
         }
+
+        if !new_deposits.is_empty() {
+            info!("{} New deposits: {:?}", env.log_prefix,
+                new_deposits
+                .iter()
+                .map(|d| format!("{}${}#A{}#S{}", d.addr, d.amount, d.access_version, d.settle_version))
+                .collect::<Vec<String>>()
+                .join(","));
+        }
+
+        if !new_servers.is_empty() {
+            info!("{} New servers: {:?}", env.log_prefix,
+                new_servers
+                .iter()
+                .map(|s| format!("{}#A{}", s.addr, s.access_version))
+                .collect::<Vec<String>>()
+                .join(","));
+        }
+
+        if !new_players.is_empty() || !new_servers.is_empty() || !new_deposits.is_empty() {
+            let frame = EventFrame::Sync {
+                new_players,
+                new_servers,
+                new_deposits,
+                // TODO: Handle transactor addr change
+                transactor_addr: transactor_addr.clone().unwrap(),
+                access_version,
+            };
+
+            // When other channels are closed
+            if ports.try_send(frame).await.is_err() {
+                ports.send(EventFrame::Shutdown).await;
+                return (prev_access_version, Some(CloseReason::Complete));
+            }
+        }
+
+        prev_access_version = check_access_version;
     }
+
 
     (access_version, None)
 }

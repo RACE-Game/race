@@ -23,7 +23,7 @@ pub struct EventBus {
 
 impl EventBus {
     pub fn new(addr: String) -> Self {
-        let (tx, mut rx) = mpsc::channel::<EventFrame>(32);
+        let (tx, mut rx) = mpsc::channel::<EventFrame>(100);
         let txs: Arc<Mutex<Vec<(String, mpsc::Sender<EventFrame>)>>> = Arc::new(Mutex::new(vec![]));
         let attached_txs = txs.clone();
         let addr_1 = addr_shorthand(&addr);

@@ -8,6 +8,7 @@ members = [
   "transactor-frames",
   "transactor-components",
   "cli",
+  "serializer",
   "storage",
   "encryptor",
   "event-record",

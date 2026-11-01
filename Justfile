@@ -25,6 +25,10 @@ build-cli:
 cli *ARGS:
     cargo run -q -p race-cli -- {{ARGS}}
 
+# Serialize the given data with borsh
+serialize *ARGS:
+    cargo run --quiet --bin race-serializer -- {{ARGS}}
+
 # Run cargo test
 test:
     cargo test
