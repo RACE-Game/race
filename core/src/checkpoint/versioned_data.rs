@@ -156,6 +156,17 @@ impl VersionedData {
         self.bridge_events = bridge_events;
     }
 
+    pub fn append_bridge_events(
+        &mut self,
+        bridge_events: Vec<EmitBridgeEvent>,
+    ) {
+        self.bridge_events.extend(bridge_events);
+    }
+
+    pub fn ack_bridge_events(&mut self, game_id: usize) {
+        self.bridge_events.retain(|event| event.dest != game_id);
+    }
+
     pub(crate) fn append_to_merkle_tree_leaves(&self, leaves: &mut Vec<[u8; 32]>) {
         let sha = self.sha();
         leaves.push(sha.try_into().expect("Failed to parse the sha vector"));

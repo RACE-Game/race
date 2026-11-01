@@ -626,9 +626,19 @@ impl GameContext {
     pub fn update_sub_game_data(&mut self, mut versioned_data: VersionedData) -> Result<()> {
         let game_id = versioned_data.game_spec.game_id;
         let settle_version = versioned_data.versions.settle_version;
+        let previous_settle_version = self
+            .versioned_data
+            .sub_data
+            .0
+            .get(&game_id)
+            .map(|data| data.as_ref().versions.settle_version)
+            .unwrap_or(0);
         versioned_data.bridge_events.clear();
         self.versioned_data.update_sub_data(versioned_data)?;
         self.remove_lock_from_pending_settles(game_id, settle_version);
+        if settle_version > previous_settle_version {
+            self.versioned_data.ack_bridge_events(game_id);
+        }
         Ok(())
     }
 
@@ -831,7 +841,11 @@ impl GameContext {
 
             let dispatch = self.dispatch.clone();
             self.versioned_data.set_dispatch(dispatch);
-            self.versioned_data.set_bridge_events(bridge_events.clone());
+            if self.game_spec.game_id == 0 {
+                self.versioned_data.append_bridge_events(bridge_events.clone());
+            } else {
+                self.versioned_data.set_bridge_events(bridge_events.clone());
+            }
 
             let mut checkpoint: Option<ContextCheckpoint> = None;
 
