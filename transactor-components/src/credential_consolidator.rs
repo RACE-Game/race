@@ -50,7 +50,7 @@ pub async fn maybe_fetch_player_credentials(
     } else {
         loop {
             if let Ok(Some(profile)) = transport.get_player_profile(player_addr).await {
-                info!("{} Load server credentials: {}", env.log_prefix, player_addr);
+                info!("{} Load player credentials: {}", env.log_prefix, player_addr);
 
                 let credentials = Credentials::try_from_slice(&profile.credentials).expect("Failed to deserialize Credentials");
                 cached_player_credentials.insert(player_addr.to_string(), credentials.clone());

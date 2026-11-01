@@ -26,7 +26,7 @@ mod versioned_data;
 mod shared_data;
 pub use offchain::CheckpointOffChain;
 pub use onchain::CheckpointOnChain;
-pub use versioned_data::VersionedData;
+pub use versioned_data::{SubGameData, VersionedData};
 pub use shared_data::SharedData;
 use crate::types::ClientMode;
 use crate::error::Error;
@@ -172,10 +172,13 @@ impl ContextCheckpoint {
 
     pub fn sub_checkpoint(&self, game_id: usize) -> Result<ContextCheckpoint, Error> {
         let shared_data = self.shared_data.clone();
-        let Some(versioned_data) = self.root_data.sub_data.get(&game_id) else {
+        let Some(versioned_data) = self.root_data.sub_data.0.get(&game_id) else {
             return Err(Error::MissingCheckpoint);
         };
-        Ok(ContextCheckpoint::new(shared_data, versioned_data.to_owned()))
+        Ok(ContextCheckpoint::new(
+            shared_data,
+            versioned_data.as_ref().clone(),
+        ))
     }
 
     pub fn build_merkle_tree_leaves(&self) -> Vec<[u8; 32]> {
@@ -214,8 +217,22 @@ mod tests {
         c.root_data = VersionedData::new(game_spec.clone(), Versions::new(1, 1), d0);
         let d1 = vec![2];
         let d2 = vec![3];
-        c.root_data.sub_data.insert(1, VersionedData::new(game_spec.clone(), Versions::new(1, 1), d1));
-        c.root_data.sub_data.insert(2, VersionedData::new(game_spec.clone(), Versions::new(1, 1), d2));
+        c.root_data.sub_data.0.insert(
+            1,
+            std::sync::Arc::new(VersionedData::new(
+                game_spec.clone(),
+                Versions::new(1, 1),
+                d1,
+            )),
+        );
+        c.root_data.sub_data.0.insert(
+            2,
+            std::sync::Arc::new(VersionedData::new(
+                game_spec.clone(),
+                Versions::new(1, 1),
+                d2,
+            )),
+        );
         println!("checkpoint: {:?}", c);
         let c: ContextCheckpoint = c.into();
         let mt = c.build_merkle_tree();

@@ -60,7 +60,13 @@ pub struct SettleDetails {
 impl SettleDetails {
     pub fn handle_versioned_data(&mut self, versioned_data: VersionedData) -> Result<()> {
         self.settle_locks.remove(&versioned_data.game_spec.game_id);
-        if self.checkpoint.root_data.sub_data.contains_key(&versioned_data.game_spec.game_id) {
+        if self
+            .checkpoint
+            .root_data
+            .sub_data
+            .0
+            .contains_key(&versioned_data.game_spec.game_id)
+        {
             self.checkpoint.root_data.update_sub_data(versioned_data)?;
         } else {
             self.checkpoint.root_data.init_sub_data(versioned_data)?;
@@ -76,10 +82,11 @@ impl SettleDetails {
         println!("Transfer: {:?}", self.transfer);
         println!("Awards: {:?}", self.awards);
         println!("Checkpoint:");
-        for data in self.checkpoint.root_data.sub_data.iter() {
-            println!("- Id: {}", data.1.game_spec.game_id);
-            println!("  Dispatch: {:?}", data.1.dispatch);
-            println!("  Bridge Events: {:?}", data.1.bridge_events);
+        for data in self.checkpoint.root_data.sub_data.0.iter() {
+            let versioned_data = data.1.as_ref();
+            println!("- Id: {}", versioned_data.game_spec.game_id);
+            println!("  Dispatch: {:?}", versioned_data.dispatch);
+            println!("  Bridge Events: {:?}", versioned_data.bridge_events);
         }
     }
 }
@@ -618,9 +625,10 @@ impl GameContext {
 
     pub fn update_sub_game_data(&mut self, mut versioned_data: VersionedData) -> Result<()> {
         let game_id = versioned_data.game_spec.game_id;
+        let settle_version = versioned_data.versions.settle_version;
         versioned_data.bridge_events.clear();
-        self.versioned_data.update_sub_data(versioned_data.clone())?;
-        self.remove_lock_from_pending_settles(game_id, versioned_data.versions.settle_version);
+        self.versioned_data.update_sub_data(versioned_data)?;
+        self.remove_lock_from_pending_settles(game_id, settle_version);
         Ok(())
     }
 
@@ -683,7 +691,7 @@ impl GameContext {
             .filter_map(|st| st.get_revealed().map(|a| (st.id, a.to_owned())))
             .collect();
 
-        let curr_sub_game_id = self.versioned_data.sub_data.len() + 1;
+        let curr_sub_game_id = self.versioned_data.sub_data.0.len() + 1;
 
         Effect {
             start_game: false,
@@ -852,8 +860,9 @@ impl GameContext {
                 for evt in bridge_events.clone() {
                     let settle_version = self.versioned_data
                         .sub_data
+                        .0
                         .get(&evt.dest)
-                        .map(|d| d.versions.settle_version)
+                        .map(|d| d.as_ref().versions.settle_version)
                         .unwrap_or(0);
                     self.next_settle_locks.insert(evt.dest, settle_version);
                 }

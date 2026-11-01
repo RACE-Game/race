@@ -348,11 +348,17 @@ pub async fn recover_from_checkpoint(
         info!(
             "{} Resume from checkpoint with {} subgames.",
             env.log_prefix,
-            checkpoint.root_data.sub_data.len(),
+            checkpoint.root_data.sub_data.0.len(),
         );
 
-        for versioned_data in checkpoint.root_data.sub_data.values() {
-            launch_sub_game_from_versioned_data(versioned_data, checkpoint.shared_data(), ports, env).await;
+        for versioned_data in checkpoint.root_data.sub_data.0.values() {
+            launch_sub_game_from_versioned_data(
+                versioned_data.as_ref(),
+                checkpoint.shared_data(),
+                ports,
+                env,
+            )
+            .await;
         }
     }
     let versioned_data = checkpoint.root_data();
