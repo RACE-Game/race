@@ -3,7 +3,7 @@ use borsh::BorshSerialize;
 use race_core::game_spec::GameSpec;
 use race_core::entry_type::EntryType;
 use race_core::chain::ChainType;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 use race_event_record::{RecordsHeader, Record};
 use std::fs::{File, create_dir};
 use std::io::{Write, BufWriter};
@@ -14,7 +14,7 @@ use super::common::ConsumerPorts;
 use tokio::sync::Mutex;
 use tracing::{info, error};
 
-use crate::common::Component;
+use crate::common::{Component, EventSubscriptions};
 use crate::event_bus::CloseReason;
 use crate::utils::base64_encode;
 
@@ -129,6 +129,12 @@ impl Recorder {
 impl Component<ConsumerPorts, RecorderContext> for Recorder {
     fn name() -> &'static str {
         "Recorder"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::Broadcast)
+            .include(EventFrameKind::Checkpoint)
     }
 
     async fn run(

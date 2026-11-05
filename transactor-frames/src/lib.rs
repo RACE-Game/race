@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use tokio::sync::mpsc;
 
 use race_api::event::{Event, Message};
 use race_api::init_account::InitAccount;
 use race_core::node::Node;
 use race_core::context::{GameContext, SettleDetails};
-use race_core::checkpoint::{ContextCheckpoint, VersionedData};
+use race_core::checkpoint::{CheckpointOffChain, ContextCheckpoint, VersionedData};
 use race_core::types::{ClientMode, PlayerDeposit, PlayerJoin, ServerJoin, TxState, VoteType};
 
 #[derive(Debug)]
@@ -60,6 +62,7 @@ pub enum EventFrame {
     },
     RecoverCheckpointWithCredentials {
         checkpoint: ContextCheckpoint,
+        checkpoint_off_chain: Arc<CheckpointOffChain>,
     },
     InitState {
         access_version: u64,
@@ -83,7 +86,7 @@ pub enum EventFrame {
         timestamp: u64,
     },
     Checkpoint {
-        checkpoint: ContextCheckpoint,
+        checkpoint: Arc<CheckpointOffChain>,
     },
     Settle {
         settle_details: Box<SettleDetails>,
@@ -156,6 +159,69 @@ pub enum EventFrame {
     RejectDeposits {
         reject_deposits: Vec<u64>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EventFrameKind {
+    Empty,
+    Sync,
+    SyncWithCredentials,
+    TxState,
+    PlayerLeaving,
+    RecoverCheckpoint,
+    RecoverCheckpointWithCredentials,
+    InitState,
+    SendEvent,
+    SendMessage,
+    SendServerEvent,
+    HandleDispatchEvent,
+    Checkpoint,
+    Settle,
+    Broadcast,
+    ContextUpdated,
+    Vote,
+    Shutdown,
+    SendBridgeEvent,
+    RecvBridgeEvent,
+    LaunchSubGame,
+    SubSync,
+    SubGameReady,
+    SubGameLaunched,
+    SubGameShutdown,
+    RejectDeposits,
+}
+
+impl EventFrame {
+    pub fn kind(&self) -> EventFrameKind {
+        match self {
+            EventFrame::Empty => EventFrameKind::Empty,
+            EventFrame::Sync { .. } => EventFrameKind::Sync,
+            EventFrame::SyncWithCredentials { .. } => EventFrameKind::SyncWithCredentials,
+            EventFrame::TxState { .. } => EventFrameKind::TxState,
+            EventFrame::PlayerLeaving { .. } => EventFrameKind::PlayerLeaving,
+            EventFrame::RecoverCheckpoint { .. } => EventFrameKind::RecoverCheckpoint,
+            EventFrame::RecoverCheckpointWithCredentials { .. } => EventFrameKind::RecoverCheckpointWithCredentials,
+            EventFrame::InitState { .. } => EventFrameKind::InitState,
+            EventFrame::SendEvent { .. } => EventFrameKind::SendEvent,
+            EventFrame::SendMessage { .. } => EventFrameKind::SendMessage,
+            EventFrame::SendServerEvent { .. } => EventFrameKind::SendServerEvent,
+            EventFrame::HandleDispatchEvent { .. } => EventFrameKind::HandleDispatchEvent,
+            EventFrame::Checkpoint { .. } => EventFrameKind::Checkpoint,
+            EventFrame::Settle { .. } => EventFrameKind::Settle,
+            EventFrame::Broadcast { .. } => EventFrameKind::Broadcast,
+            EventFrame::ContextUpdated { .. } => EventFrameKind::ContextUpdated,
+            EventFrame::Vote { .. } => EventFrameKind::Vote,
+            EventFrame::Shutdown => EventFrameKind::Shutdown,
+            EventFrame::SendBridgeEvent { .. } => EventFrameKind::SendBridgeEvent,
+            EventFrame::RecvBridgeEvent { .. } => EventFrameKind::RecvBridgeEvent,
+            EventFrame::LaunchSubGame { .. } => EventFrameKind::LaunchSubGame,
+            EventFrame::SubSync { .. } => EventFrameKind::SubSync,
+            EventFrame::SubGameReady { .. } => EventFrameKind::SubGameReady,
+            EventFrame::SubGameLaunched { .. } => EventFrameKind::SubGameLaunched,
+            EventFrame::SubGameShutdown { .. } => EventFrameKind::SubGameShutdown,
+            EventFrame::RejectDeposits { .. } => EventFrameKind::RejectDeposits,
+        }
+    }
 }
 
 impl std::fmt::Display for EventFrame {

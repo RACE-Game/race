@@ -1,4 +1,5 @@
 use super::misc::log_execution_context;
+use std::sync::Arc;
 use race_api::{
     effect::{Effect, EmitBridgeEvent, Log, LaunchSubGame},
     event::Event,
@@ -48,10 +49,8 @@ async fn send_checkpoint(
     checkpoint: ContextCheckpoint,
     ports: &PipelinePorts,
 ) {
-    let f =
-        EventFrame::Checkpoint {
-        checkpoint,
-    };
+    let checkpoint = Arc::new(checkpoint.build_checkpoint().derive_offchain_part());
+    let f = EventFrame::Checkpoint { checkpoint };
     ports.send(f).await;
 }
 

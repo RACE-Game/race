@@ -9,9 +9,9 @@ use race_core::encryptor::EncryptorT;
 use tracing::{error, info, warn};
 use race_handler::HandlerManager;
 
-use crate::common::{Component, PipelinePorts, SpawnMode};
+use crate::common::{Component, EventSubscriptions, PipelinePorts, SpawnMode};
 use crate::event_bus::CloseReason;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 
 use crate::utils::current_timestamp;
 use race_core::types::{ClientMode, GameMode, GamePlayer};
@@ -48,6 +48,21 @@ impl Component<PipelinePorts, EventLoopContext> for EventLoop {
 
     fn spawn_mode(&self) -> SpawnMode {
         SpawnMode::DedicatedThread
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::InitState)
+            .include(EventFrameKind::RecoverCheckpointWithCredentials)
+            .include(EventFrameKind::SubSync)
+            .include(EventFrameKind::SyncWithCredentials)
+            .include(EventFrameKind::PlayerLeaving)
+            .include(EventFrameKind::SubGameReady)
+            .include(EventFrameKind::SubGameShutdown)
+            .include(EventFrameKind::RecvBridgeEvent)
+            .include(EventFrameKind::SendEvent)
+            .include(EventFrameKind::SendServerEvent)
+            .include(EventFrameKind::HandleDispatchEvent)
     }
 
     async fn run(
@@ -112,6 +127,7 @@ impl Component<PipelinePorts, EventLoopContext> for EventLoop {
                 // 3. The sub game is initializing (sub game is always started with a checkpoint)
                 EventFrame::RecoverCheckpointWithCredentials {
                     checkpoint,
+                    ..
                 } => {
                     match event_handler::recover_from_checkpoint(
                         &checkpoint,

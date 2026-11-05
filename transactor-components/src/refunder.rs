@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use race_core::types::{GameAccount, RejectDepositsParams};
 use tracing::{error, info};
 
-use crate::common::Component;
+use crate::common::{Component, EventSubscriptions};
 use crate::event_bus::CloseReason;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 use race_core::transport::TransportT;
 
 use super::common::PipelinePorts;
@@ -40,6 +40,10 @@ impl Refunder {
 impl Component<PipelinePorts, RefunderContext> for Refunder {
     fn name() -> &'static str {
         "Refunder"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty().include(EventFrameKind::RejectDeposits)
     }
 
     async fn run(mut ports: PipelinePorts, ctx: RefunderContext, env: ComponentEnv) -> CloseReason {

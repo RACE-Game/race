@@ -71,7 +71,8 @@ impl SubGameHandle {
         event_bus.attach(&mut event_loop_handle).await;
 
         let init_frame = EventFrame::RecoverCheckpointWithCredentials {
-            checkpoint: checkpoint.clone()
+            checkpoint: checkpoint.clone(),
+            checkpoint_off_chain: Arc::new(checkpoint.build_checkpoint().derive_offchain_part()),
         };
 
         event_bus.send(init_frame).await;

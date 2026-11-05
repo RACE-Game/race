@@ -16,9 +16,9 @@ use tracing::error;
 use tracing::info;
 use tracing::warn;
 
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 
-use super::common::Component;
+use super::common::{Component, EventSubscriptions};
 use super::common::PipelinePorts;
 use super::ComponentEnv;
 use super::{event_bus::CloseReason, RemoteConnection};
@@ -134,6 +134,10 @@ async fn handle_frame(frame: BroadcastFrame, ports: &mut PipelinePorts, env: &Co
 impl Component<PipelinePorts, SubscriberContext> for Subscriber {
     fn name() -> &'static str {
         "Subscriber"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty().include(EventFrameKind::RecoverCheckpointWithCredentials)
     }
 
     async fn run(

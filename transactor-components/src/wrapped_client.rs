@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use crate::common::{Component, PipelinePorts};
-use race_transactor_frames::EventFrame;
+use crate::common::{Component, EventSubscriptions, PipelinePorts};
+use race_transactor_frames::{EventFrame, EventFrameKind};
 use async_trait::async_trait;
 use race_client::Client;
 use race_core::connection::ConnectionT;
@@ -59,6 +59,12 @@ impl WrappedClient {
 impl Component<PipelinePorts, ClientContext> for WrappedClient {
     fn name() -> &'static str {
         "Client"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::ContextUpdated)
+            .include(EventFrameKind::Checkpoint)
     }
 
     async fn run(mut ports: PipelinePorts, ctx: ClientContext, env: ComponentEnv) -> CloseReason {

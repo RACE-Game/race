@@ -6,7 +6,8 @@ use tokio::time::{timeout, Duration, Instant};
 use tracing::{error, warn};
 
 use crate::common::Attachable;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
+use crate::common::EventSubscriptions;
 use crate::utils::addr_shorthand;
 
 const EVENT_BUS_SLOW_SEND_WARN_MS: u64 = 200;
@@ -18,20 +19,30 @@ pub struct EventBus {
     #[allow(unused)]
     addr: String,
     tx: mpsc::Sender<EventFrame>,
-    attached_txs: Arc<Mutex<Vec<(String, mpsc::Sender<EventFrame>)>>>,
+    attached_txs: Arc<Mutex<Vec<(String, mpsc::Sender<EventFrame>, EventSubscriptions)>>>,
 }
 
 impl EventBus {
     pub fn new(addr: String) -> Self {
         let (tx, mut rx) = mpsc::channel::<EventFrame>(100);
-        let txs: Arc<Mutex<Vec<(String, mpsc::Sender<EventFrame>)>>> = Arc::new(Mutex::new(vec![]));
+        let txs: Arc<Mutex<Vec<(String, mpsc::Sender<EventFrame>, EventSubscriptions)>>> =
+            Arc::new(Mutex::new(vec![]));
         let attached_txs = txs.clone();
         let addr_1 = addr_shorthand(&addr);
 
         tokio::spawn(async move {
             while let Some(msg) = rx.recv().await {
-                let txs = attached_txs.lock().await;
-                for (id, t) in txs.iter() {
+                let kind = msg.kind();
+                let targets: Vec<(String, mpsc::Sender<EventFrame>)> = {
+                    let txs = attached_txs.lock().await;
+                    txs.iter()
+                        .filter(|(_, _, subscriptions)| {
+                            kind == EventFrameKind::Shutdown || subscriptions.contains(kind)
+                        })
+                        .map(|(id, t, _)| (id.clone(), t.clone()))
+                        .collect()
+                };
+                for (id, t) in targets {
                     if !t.is_closed() {
                         let send_start = Instant::now();
                         let warn_after = Duration::from_millis(EVENT_BUS_SLOW_SEND_WARN_MS);
@@ -137,7 +148,11 @@ impl EventBus {
 
         if let Some(tx) = attachable.input() {
             let mut txs = self.attached_txs.lock().await;
-            txs.push((attachable.id().to_string(), tx.clone()));
+            txs.push((
+                attachable.id().to_string(),
+                tx.clone(),
+                attachable.subscriptions(),
+            ));
         }
     }
 

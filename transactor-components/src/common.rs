@@ -6,7 +6,7 @@ use tokio::{
 use tracing::{info, warn};
 
 use crate::utils::addr_shorthand;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 
 use super::event_bus::CloseReason;
 
@@ -15,9 +15,35 @@ pub enum SpawnMode {
     DedicatedThread,
 }
 
+/// Bitmask of [`EventFrameKind`] values a component wants to receive.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EventSubscriptions(u32);
+
+impl EventSubscriptions {
+    pub const fn all() -> Self {
+        Self(u32::MAX)
+    }
+
+    pub const fn empty() -> Self {
+        Self(0)
+    }
+
+    pub const fn include(self, kind: EventFrameKind) -> Self {
+        Self(self.0 | (1 << kind as u32))
+    }
+
+    pub const fn contains(self, kind: EventFrameKind) -> bool {
+        self.0 & (1 << kind as u32) != 0
+    }
+}
+
 /// An interface for a component that can be attached to the event bus.
 pub trait Attachable {
     fn id(&self) -> &str;
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::all()
+    }
 
     /// Return the input channel of current component.
     /// Return `None` when the component does not accept input.
@@ -60,6 +86,7 @@ pub struct PortsHandle {
     input_tx: Option<mpsc::Sender<EventFrame>>,
     output_rx: Option<mpsc::Receiver<EventFrame>>,
     join_handle: JoinHandle<CloseReason>,
+    subscriptions: EventSubscriptions,
 }
 
 impl PortsHandle {
@@ -67,12 +94,14 @@ impl PortsHandle {
         id: S,
         value: PortsIO,
         join_handle: JoinHandle<CloseReason>,
+        subscriptions: EventSubscriptions,
     ) -> Self {
         Self {
             id: id.into(),
             input_tx: value.input_tx,
             output_rx: value.output_rx,
             join_handle,
+            subscriptions,
         }
     }
 }
@@ -110,6 +139,10 @@ impl PortsHandle {
 impl Attachable for PortsHandle {
     fn id(&self) -> &str {
         self.id.as_str()
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        self.subscriptions
     }
 
     fn input(&mut self) -> Option<mpsc::Sender<EventFrame>> {
@@ -291,6 +324,10 @@ where
         SpawnMode::Default
     }
 
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::all()
+    }
+
     fn prepare(&self, addr: &str) -> (P, PortsIO, ComponentEnv) {
         let (ports, io) = P::create();
         let env = ComponentEnv::new(addr, Self::name());
@@ -300,6 +337,7 @@ where
     fn start(&self, addr: &str, context: C) -> PortsHandle {
         info!("Starting component: {}", Self::name());
         let (ports, io, env) = self.prepare(addr);
+        let subscriptions = self.subscriptions();
 
         let join_handle = match self.spawn_mode() {
             SpawnMode::Default => {
@@ -313,7 +351,7 @@ where
                 })
             }
         };
-        PortsHandle::from_io(Self::name(), io, join_handle)
+        PortsHandle::from_io(Self::name(), io, join_handle, subscriptions)
     }
 
 

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::time::{sleep, Duration};
 use async_trait::async_trait;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 use race_core::credentials::Credentials;
 use race_core::transport::TransportT;
 use race_core::encryptor::EncryptorT;
@@ -15,6 +15,7 @@ use borsh::BorshDeserialize;
 use super::{common::PipelinePorts, ComponentEnv};
 use crate::Component;
 use crate::CloseReason;
+use crate::common::EventSubscriptions;
 
 pub async fn maybe_fetch_server_credentials(
     server_addr: &str,
@@ -112,6 +113,12 @@ impl Component<PipelinePorts, CredentialConsolidatorContext> for CredentialConso
         "Credential Consolidator"
     }
 
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::RecoverCheckpoint)
+            .include(EventFrameKind::Sync)
+    }
+
     async fn run(
         mut ports: PipelinePorts,
         ctx: CredentialConsolidatorContext,
@@ -143,8 +150,11 @@ impl Component<PipelinePorts, CredentialConsolidatorContext> for CredentialConso
                         }
                     }
 
+                    let checkpoint_off_chain =
+                        Arc::new(checkpoint.build_checkpoint().derive_offchain_part());
                     ports.send(EventFrame::RecoverCheckpointWithCredentials {
-                        checkpoint
+                        checkpoint,
+                        checkpoint_off_chain,
                     }).await;
                 }
                 EventFrame::Sync {

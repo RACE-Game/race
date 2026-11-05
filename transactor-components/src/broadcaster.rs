@@ -13,8 +13,8 @@ use race_core::node::Node;
 use tokio::sync::{broadcast, RwLock};
 use tracing::{debug, error, info, warn};
 
-use crate::common::{Component, ConsumerPorts};
-use race_transactor_frames::EventFrame;
+use crate::common::{Component, ConsumerPorts, EventSubscriptions, SpawnMode};
+use race_transactor_frames::{EventFrame, EventFrameKind};
 
 use super::{CloseReason, ComponentEnv};
 
@@ -35,7 +35,7 @@ pub struct EventBackupGroup {
     pub sync: BroadcastSync,
     pub events: LinkedList<EventBackup>,
     pub settle_version: u64,
-    pub checkpoint_off_chain: Option<CheckpointOffChain>,
+    pub checkpoint_off_chain: Option<Arc<CheckpointOffChain>>,
     pub nodes: Vec<Node>,
 }
 
@@ -131,7 +131,10 @@ impl Broadcaster {
         let event_backup_groups = self.event_backup_groups.read().await;
 
         if let Some(latest_group) = event_backup_groups.iter().last() {
-            return latest_group.checkpoint_off_chain.clone();
+            return latest_group
+                .checkpoint_off_chain
+                .as_ref()
+                .map(|checkpoint| checkpoint.as_ref().clone());
         }
 
         warn!("Missing the latest checkpoint, the client won't be able to join this game.");
@@ -144,7 +147,10 @@ impl Broadcaster {
 
         for group in event_backup_groups.iter() {
             if group.settle_version == settle_version {
-                return group.checkpoint_off_chain.clone();
+                return group
+                    .checkpoint_off_chain
+                    .as_ref()
+                    .map(|checkpoint| checkpoint.as_ref().clone());
             }
         }
 
@@ -174,7 +180,10 @@ impl Broadcaster {
         if settle_version > 0 {
             for group in event_backup_groups.iter() {
                 if group.settle_version == settle_version {
-                    checkpoint_off_chain = group.checkpoint_off_chain.clone();
+                    checkpoint_off_chain = group
+                        .checkpoint_off_chain
+                        .as_ref()
+                        .map(|checkpoint| checkpoint.as_ref().clone());
                     state_sha = group.state_sha.clone();
                 }
                 if group.settle_version >= settle_version {
@@ -185,7 +194,10 @@ impl Broadcaster {
 
         if backlogs.is_empty() {
             if let Some(group) = event_backup_groups.iter().last() {
-                checkpoint_off_chain = group.checkpoint_off_chain.clone();
+                checkpoint_off_chain = group
+                    .checkpoint_off_chain
+                    .as_ref()
+                    .map(|checkpoint| checkpoint.as_ref().clone());
                 state_sha = group.state_sha.clone();
                 backlogs.append(&mut group.to_frames());
             }
@@ -203,6 +215,21 @@ impl Broadcaster {
 impl Component<ConsumerPorts, BroadcasterContext> for Broadcaster {
     fn name() -> &'static str {
         "Broadcaster"
+    }
+
+    fn spawn_mode(&self) -> SpawnMode {
+        SpawnMode::DedicatedThread
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::SendMessage)
+            .include(EventFrameKind::Checkpoint)
+            .include(EventFrameKind::RecoverCheckpointWithCredentials)
+            .include(EventFrameKind::TxState)
+            .include(EventFrameKind::Broadcast)
+            .include(EventFrameKind::SyncWithCredentials)
+            .include(EventFrameKind::SubSync)
     }
 
     async fn run(
@@ -224,8 +251,8 @@ impl Component<ConsumerPorts, BroadcasterContext> for Broadcaster {
                 EventFrame::Checkpoint {
                     checkpoint
                 } => {
-                    let versioned_data = checkpoint.root_data();
-
+                    let checkpoint_off_chain = checkpoint;
+                    let versioned_data = &checkpoint_off_chain.root_data;
                     let settle_version = versioned_data.versions.settle_version;
                     let access_version = versioned_data.versions.access_version;
 
@@ -233,11 +260,9 @@ impl Component<ConsumerPorts, BroadcasterContext> for Broadcaster {
                         "{} Create new history group (via Checkpoint) with access_version = {}, settle_version = {}",
                         env.log_prefix, access_version, settle_version
                     );
-                    let mut event_backup_groups = ctx.event_backup_groups.write().await;
 
-                    let checkpoint_off_chain = checkpoint.build_checkpoint().derive_offchain_part();
-
-                    let nodes = checkpoint.shared_data().nodes.clone();
+                    let nodes = checkpoint_off_chain.shared_data.nodes.clone();
+                    let state_sha = sha256::digest(&versioned_data.handler_state);
 
                     let r = ctx.checkpoint_tx.send(CheckpointBroadcastFrame {
                         nodes: nodes.clone(),
@@ -248,9 +273,10 @@ impl Component<ConsumerPorts, BroadcasterContext> for Broadcaster {
                         debug!("{} Failed to broadcast checkpoint: {:?}", env.log_prefix, e);
                     }
 
+                    let mut event_backup_groups = ctx.event_backup_groups.write().await;
                     event_backup_groups.push_back(EventBackupGroup {
                         sync: BroadcastSync::new(access_version),
-                        state_sha: sha256::digest(&versioned_data.handler_state),
+                        state_sha,
                         events: LinkedList::new(),
                         settle_version,
                         checkpoint_off_chain: Some(checkpoint_off_chain),
@@ -285,17 +311,19 @@ impl Component<ConsumerPorts, BroadcasterContext> for Broadcaster {
                 //     });
                 // }
 
-                EventFrame::RecoverCheckpointWithCredentials { checkpoint } => {
-                    let mut event_backup_groups = ctx.event_backup_groups.write().await;
-
-                    let nodes = checkpoint.shared_data.nodes.clone();
-                    let settle_version = checkpoint.root_data.versions.settle_version;
-                    let access_version = checkpoint.root_data.versions.access_version;
-                    let checkpoint_off_chain = checkpoint.build_checkpoint().derive_offchain_part();
-                    let state_sha = sha256::digest(&checkpoint.root_data.handler_state);
+                EventFrame::RecoverCheckpointWithCredentials {
+                    checkpoint_off_chain,
+                    ..
+                } => {
+                    let versioned_data = &checkpoint_off_chain.root_data;
+                    let nodes = checkpoint_off_chain.shared_data.nodes.clone();
+                    let settle_version = versioned_data.versions.settle_version;
+                    let access_version = versioned_data.versions.access_version;
+                    let state_sha = sha256::digest(&versioned_data.handler_state);
 
                     info!("{} Create new history group (via RecoverCheckpoint). access_version = {}", env.log_prefix, access_version);
 
+                    let mut event_backup_groups = ctx.event_backup_groups.write().await;
                     event_backup_groups.push_back(EventBackupGroup {
                         sync: BroadcastSync::new(access_version),
                         events: LinkedList::new(),

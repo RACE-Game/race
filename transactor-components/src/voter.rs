@@ -12,8 +12,8 @@ use race_core::{
 };
 use tracing::{info, warn};
 
-use super::{common::{Component, PipelinePorts}, ComponentEnv};
-use race_transactor_frames::EventFrame;
+use super::{common::{Component, EventSubscriptions, PipelinePorts}, ComponentEnv};
+use race_transactor_frames::{EventFrame, EventFrameKind};
 
 use super::event_bus::CloseReason;
 
@@ -46,6 +46,10 @@ impl Voter {
 impl Component<PipelinePorts, VoterContext> for Voter {
     fn name() -> &'static str {
         "Voter"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty().include(EventFrameKind::Vote)
     }
 
     async fn run(mut ports: PipelinePorts, ctx: VoterContext, env: ComponentEnv) -> CloseReason {

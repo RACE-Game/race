@@ -1,11 +1,12 @@
 use async_trait::async_trait;
-use race_transactor_frames::EventFrame;
+use race_transactor_frames::{EventFrame, EventFrameKind};
 use race_transactor_frames::{BridgeToParent, SignalFrame};
 use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tracing::{info, log::error, warn};
 
 use super::{common::PipelinePorts, CloseReason, Component, ComponentEnv};
+use crate::common::EventSubscriptions;
 
 #[allow(dead_code)]
 pub struct EventBridgeParentContext {
@@ -88,6 +89,13 @@ impl EventBridgeParent {
 impl Component<PipelinePorts, EventBridgeParentContext> for EventBridgeParent {
     fn name() -> &'static str {
         "Event Bridge (Parent)"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::LaunchSubGame)
+            .include(EventFrameKind::SendBridgeEvent)
+            .include(EventFrameKind::Sync)
     }
 
     async fn run(
@@ -345,6 +353,14 @@ impl EventBridgeChild {
 impl Component<PipelinePorts, EventBridgeChildContext> for EventBridgeChild {
     fn name() -> &'static str {
         "Event Bridge (Child)"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
+            .include(EventFrameKind::SubGameReady)
+            .include(EventFrameKind::SubGameLaunched)
+            .include(EventFrameKind::SubGameShutdown)
+            .include(EventFrameKind::SendBridgeEvent)
     }
 
     async fn run(

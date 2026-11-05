@@ -12,7 +12,7 @@ use race_core::{
 };
 use tracing::{error, info, warn};
 
-use crate::{common::Component, event_bus::CloseReason};
+use crate::{common::{Component, EventSubscriptions}, event_bus::CloseReason};
 
 use super::{common::PipelinePorts, ComponentEnv};
 
@@ -151,6 +151,10 @@ impl GameSynchronizer {
 impl Component<PipelinePorts, GameSynchronizerContext> for GameSynchronizer {
     fn name() -> &'static str {
         "Game Synchronizer"
+    }
+
+    fn subscriptions(&self) -> EventSubscriptions {
+        EventSubscriptions::empty()
     }
 
     async fn run(

@@ -19,6 +19,7 @@ mod utils;
 pub use event_bus::CloseReason;
 pub use broadcaster::{Broadcaster, CheckpointBroadcastFrame};
 pub use common::Component;
+pub use common::EventSubscriptions;
 pub use common::PortsHandle;
 pub use common::ComponentEnv;
 pub use connection::{LocalConnection, RemoteConnection};
