@@ -170,6 +170,12 @@ impl GameManager {
         let games = self.games.read().await;
         if let Some(handle) = games.get(game_addr) {
             let timestamp = current_timestamp();
+
+            // Only client side events are allowed here
+            if !matches!(event, Event::Custom {..} | Event::Leave {..}) {
+                return Err(Error::InvalidPlayerEvent(event));
+            }
+
             let event_frame = EventFrame::SendEvent { event, timestamp };
             handle.event_bus().send(event_frame).await;
             Ok(())

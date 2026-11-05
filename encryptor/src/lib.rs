@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use arrayref::array_ref;
 use base64::Engine as _;
@@ -380,7 +381,17 @@ impl EncryptorT for Encryptor {
             signature,
         } = signature;
 
-        // TODO: We should check timestamp here.
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| EncryptorError::GetTimestampError(e.to_string()))?
+            .as_millis();
+
+        // We allow 30 seconds networking time
+        // and 100ms deviation.
+        if *timestamp as u128 + 10000 < now || *timestamp as u128 > now + 100 {
+            return Err(EncryptorError::InvalidTimestamp);
+        }
+
         let message = [message, &u64::to_le_bytes(*timestamp)].concat();
         self.verify_raw(Some(signer), &message, signature)
     }

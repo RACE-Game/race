@@ -76,6 +76,12 @@ pub enum EncryptorError {
 
     #[error("Invalid signature length: {0}")]
     InvalidSignatureLength(usize),
+
+    #[error("Failed to get current timestamp: {0}")]
+    GetTimestampError(String),
+
+    #[error("Invalid timestamp")]
+    InvalidTimestamp,
 }
 
 impl From<EncryptorError> for crate::error::Error {

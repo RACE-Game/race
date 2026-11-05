@@ -57,13 +57,13 @@ fn parse_params<T: BorshDeserialize>(
     context
         .verify(&arg_vec, &signature)
         .map_err(|e| {
-            warn!("Signature verification failed: {:?}", e);
+            warn!("Signature verification failed: {:?} sender: {}", e, signature.signer);
             RpcError::Call(CallError::InvalidParams(e.into()))
         })?;
 
     let arg = T::try_from_slice(&arg_vec)
         .map_err(|e| {
-            warn!("Argument deserialization failed: {:?}", e);
+            warn!("Argument deserialization failed: {:?} sender: {}", e, signature.signer);
             RpcError::Call(CallError::InvalidParams(e.into()))
         })?;
 

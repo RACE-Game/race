@@ -1,5 +1,6 @@
 use borsh::{BorshDeserialize, BorshSerialize};
 use race_api::error::HandleError;
+use race_api::event::Event;
 
 use anyhow;
 
@@ -339,6 +340,9 @@ pub enum Error {
 
     #[error("Math overflow")]
     MathOverflow,
+
+    #[error("Invalid player event: {0}")]
+    InvalidPlayerEvent(Event),
 }
 
 #[cfg(feature = "serde")]
